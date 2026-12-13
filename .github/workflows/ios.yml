@@ -1,4 +1,5 @@
-# Copia este archivo a .github/workflows/ios.yml en TU fork de texturecraft.
+# Copia este archivo a .github/workflows/ios.yml en TU fork de texturecraft,
+# y el archivo ios.patch a .github/ios.patch (el workflow lo aplica antes de compilar).
 # Lo lanzas a mano desde la pestaña Actions > "iOS (iPad)" > Run workflow.
 #
 # SIN PROBAR: nadie ha compilado TextureCraft para iOS todavía. El primer objetivo
@@ -13,7 +14,7 @@ on:
 env:
   CARGO_TERM_COLOR: never
   # Cambia esto por tu propio identificador (SideStore lo reescribe al firmar).
-  BUNDLE_ID: com.gusgus1209.texturecraft-ipad
+  BUNDLE_ID: com.tuusuario.texturecraft-ipad
   APP_NAME: TextureCraft
 
 jobs:
@@ -21,6 +22,9 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      - name: Aplicar parche de iOS
+        run: patch -p1 --forward < .github/ios.patch
 
       - name: Rust (estable) + destino iOS
         run: |
@@ -35,8 +39,9 @@ jobs:
         run: |
           set +e
           cargo check --release --target aarch64-apple-ios -p texturecraft 2>&1 | tee check.log
-          echo "exit=${PIPESTATUS[0]}" | tee -a check.log
-          exit ${PIPESTATUS[0]}
+          status=${PIPESTATUS[0]}
+          echo "exit=$status" >> check.log
+          exit $status
 
       - name: Subir el log
         if: always()
@@ -50,6 +55,9 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      - name: Aplicar parche de iOS
+        run: patch -p1 --forward < .github/ios.patch
 
       - name: Rust (estable) + destino iOS
         run: |

@@ -1,5 +1,6 @@
 # Copia este archivo a .github/workflows/ios.yml en TU fork de texturecraft,
-# y el archivo ios.patch a .github/ios.patch (el workflow lo aplica antes de compilar).
+# el archivo ios.patch a .github/ios.patch y el archivo rfd-ios.rs a .github/rfd-ios.rs
+# (el workflow los usa antes de compilar).
 # Lo lanzas a mano desde la pestaña Actions > "iOS (iPad)" > Run workflow.
 #
 # SIN PROBAR: nadie ha compilado TextureCraft para iOS todavía. El primer objetivo
@@ -35,6 +36,31 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Preparar rfd para iOS
+        run: |
+          set -euo pipefail
+          cargo fetch
+          SRC=$(ls -d "$HOME"/.cargo/registry/src/*/rfd-0.17.2 | head -1)
+          echo "rfd en: $SRC"
+          rm -rf vendor/rfd
+          cp -R "$SRC" vendor/rfd
+          cp .github/rfd-ios.rs vendor/rfd/src/backend/ios.rs
+          python3 - <<'PY'
+          p = "vendor/rfd/src/backend.rs"
+          s = open(p).read()
+          old = '#[cfg(target_os = "macos")]\nmod macos;'
+          assert old in s, "no encontré mod macos en backend.rs"
+          s = s.replace(old, old + '\n#[cfg(target_os = "ios")]\nmod ios;', 1)
+          open(p, "w").write(s)
+          p = "Cargo.toml"
+          s = open(p).read()
+          assert "[patch.crates-io]" in s, "no encontré [patch.crates-io]"
+          s = s.replace("[patch.crates-io]", '[patch.crates-io]\nrfd = { path = "vendor/rfd" }', 1)
+          open(p, "w").write(s)
+          PY
+          grep -n "mod ios" vendor/rfd/src/backend.rs
+          grep -n -A1 "patch.crates-io" Cargo.toml
+
       - name: cargo check para iOS (guarda todos los errores)
         run: |
           set +e
@@ -54,47 +80,6 @@ jobs:
           name: check-log
           path: check.log
 
-  # Baja el código de las librerías externas (craft-dialogs, craft-platform y rfd)
-  # y lo guarda en un zip, para ver cómo hacerlas compatibles con iOS.
-  # Corre en Linux: es rápido y no gasta minutos de macOS.
-  inspect:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Aplicar parche de iOS
-        run: patch -p1 --forward < .github/ios.patch
-
-      - name: Rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-
-      - name: Descargar dependencias
-        run: cargo fetch
-
-      - name: Juntar código fuente
-        run: |
-          mkdir -p out
-          for d in "$HOME"/.cargo/git/checkouts/craft-libs-*/*/; do
-            echo "== $d"
-            for c in dialogs platform host window; do
-              [ -d "$d/crates/$c" ] && mkdir -p "out/craft-libs/$c" && cp -r "$d/crates/$c/." "out/craft-libs/$c/"
-            done
-          done
-          for d in "$HOME"/.cargo/registry/src/*/rfd-0.17*; do
-            echo "== $d"
-            mkdir -p out/rfd && cp -r "$d/." out/rfd/
-          done
-          cp Cargo.lock out/ || true
-          cd out && zip -qr ../sources.zip . && cd ..
-          ls -lh sources.zip
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sources
-          path: sources.zip
-
   ipa:
     needs: probe
     runs-on: macos-15
@@ -111,6 +96,31 @@ jobs:
           rustup target add aarch64-apple-ios
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Preparar rfd para iOS
+        run: |
+          set -euo pipefail
+          cargo fetch
+          SRC=$(ls -d "$HOME"/.cargo/registry/src/*/rfd-0.17.2 | head -1)
+          echo "rfd en: $SRC"
+          rm -rf vendor/rfd
+          cp -R "$SRC" vendor/rfd
+          cp .github/rfd-ios.rs vendor/rfd/src/backend/ios.rs
+          python3 - <<'PY'
+          p = "vendor/rfd/src/backend.rs"
+          s = open(p).read()
+          old = '#[cfg(target_os = "macos")]\nmod macos;'
+          assert old in s, "no encontré mod macos en backend.rs"
+          s = s.replace(old, old + '\n#[cfg(target_os = "ios")]\nmod ios;', 1)
+          open(p, "w").write(s)
+          p = "Cargo.toml"
+          s = open(p).read()
+          assert "[patch.crates-io]" in s, "no encontré [patch.crates-io]"
+          s = s.replace("[patch.crates-io]", '[patch.crates-io]\nrfd = { path = "vendor/rfd" }', 1)
+          open(p, "w").write(s)
+          PY
+          grep -n "mod ios" vendor/rfd/src/backend.rs
+          grep -n -A1 "patch.crates-io" Cargo.toml
 
       - name: Compilar (release)
         run: cargo build --release --target aarch64-apple-ios -p texturecraft

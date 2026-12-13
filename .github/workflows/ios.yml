@@ -1,0 +1,108 @@
+# Copia este archivo a .github/workflows/ios.yml en TU fork de texturecraft.
+# Lo lanzas a mano desde la pestaña Actions > "iOS (iPad)" > Run workflow.
+#
+# SIN PROBAR: nadie ha compilado TextureCraft para iOS todavía. El primer objetivo
+# es ver qué falla (el job "probe" guarda el log completo). El job "ipa" solo corre
+# si el probe compila, y empaqueta un .ipa SIN firmar para SideStore/LiveContainer.
+
+name: iOS (iPad)
+
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+  # Cambia esto por tu propio identificador (SideStore lo reescribe al firmar).
+  BUNDLE_ID: com.gusgus1209.texturecraft-ipad
+  APP_NAME: TextureCraft
+
+jobs:
+  probe:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust (estable) + destino iOS
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo check para iOS (guarda todos los errores)
+        run: |
+          set +e
+          cargo check --release --target aarch64-apple-ios -p texturecraft 2>&1 | tee check.log
+          echo "exit=${PIPESTATUS[0]}" | tee -a check.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Subir el log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-log
+          path: check.log
+
+  ipa:
+    needs: probe
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust (estable) + destino iOS
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Compilar (release)
+        run: cargo build --release --target aarch64-apple-ios -p texturecraft
+
+      - name: Armar el .app y el .ipa (sin firmar)
+        run: |
+          set -euo pipefail
+          BIN=target/aarch64-apple-ios/release/texturecraft
+          APP="Payload/${APP_NAME}.app"
+          mkdir -p "$APP"
+          cp "$BIN" "$APP/texturecraft"
+          chmod +x "$APP/texturecraft"
+          cat > "$APP/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>texturecraft</string>
+            <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
+            <key>CFBundleName</key><string>${APP_NAME}</string>
+            <key>CFBundleDisplayName</key><string>${APP_NAME}</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>0.0.1</string>
+            <key>CFBundleVersion</key><string>1</string>
+            <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+            <key>MinimumOSVersion</key><string>16.0</string>
+            <key>UIDeviceFamily</key><array><integer>2</integer></array>
+            <key>UIRequiresFullScreen</key><true/>
+            <key>UILaunchScreen</key><dict/>
+            <key>UIFileSharingEnabled</key><true/>
+            <key>LSSupportsOpeningDocumentsInPlace</key><true/>
+            <key>UISupportedInterfaceOrientations~ipad</key>
+            <array>
+              <string>UIInterfaceOrientationLandscapeLeft</string>
+              <string>UIInterfaceOrientationLandscapeRight</string>
+              <string>UIInterfaceOrientationPortrait</string>
+              <string>UIInterfaceOrientationPortraitUpsideDown</string>
+            </array>
+          </dict>
+          </plist>
+          EOF
+          zip -qr "${APP_NAME}.ipa" Payload
+          ls -lh "${APP_NAME}.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-ipa
+          path: ${{ env.APP_NAME }}.ipa

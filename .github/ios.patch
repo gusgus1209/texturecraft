@@ -1,0 +1,45 @@
+diff -ruN orig/apps/texturecraft/Cargo.toml new/apps/texturecraft/Cargo.toml
+--- orig/apps/texturecraft/Cargo.toml	2026-12-13 02:11:14.728941721 +0000
++++ new/apps/texturecraft/Cargo.toml	2026-12-13 02:11:14.781052556 +0000
+@@ -21,8 +21,6 @@
+ craft-image-codecs = { workspace = true }
+ serde_json = { workspace = true }
+ log = { workspace = true }
+-# The message box for errors that end the app (the Windows app has no console).
+-rfd = { workspace = true }
+ # Pass the selected window backend to the title bar and UI runtime
+ craft-host = { workspace = true }
+ # Nightly profile isolation, launch protocol, and security fence.
+@@ -43,6 +41,10 @@
+ # The update helper is a copy of this program (`main`).
+ craft-update = { workspace = true }
+ 
++# The message box for errors that end the app (the Windows app has no console). Not built for iOS: rfd has no iOS backend.
++[target.'cfg(not(target_os = "ios"))'.dependencies]
++rfd = { workspace = true }
++
+ # X11 setup probing and event loop selection for Wayland pen support
+ [target.'cfg(target_os = "linux")'.dependencies]
+ rustix = { workspace = true, features = ["net", "system"] }
+diff -ruN orig/apps/texturecraft/src/gpu_restart/system_restart.rs new/apps/texturecraft/src/gpu_restart/system_restart.rs
+--- orig/apps/texturecraft/src/gpu_restart/system_restart.rs	2026-12-13 02:11:14.731419061 +0000
++++ new/apps/texturecraft/src/gpu_restart/system_restart.rs	2026-12-13 02:11:14.781447408 +0000
+@@ -17,6 +17,7 @@
+             return;
+         }
+ 
++        #[cfg(not(target_os = "ios"))]
+         rfd::MessageDialog::new()
+             .set_level(rfd::MessageLevel::Warning)
+             .set_title(texturecraft_ui_egui::os_window::name())
+diff -ruN orig/apps/texturecraft/src/main.rs new/apps/texturecraft/src/main.rs
+--- orig/apps/texturecraft/src/main.rs	2026-12-13 02:11:14.730172023 +0000
++++ new/apps/texturecraft/src/main.rs	2026-12-13 02:11:14.781337244 +0000
+@@ -660,6 +660,7 @@
+     if dialog {
+         use texturecraft_ui_egui::i18n::{tr, trf};
+         let saved = log.map(|f| format!("\n\n{}", trf("Details saved to {file}", &[("file", &f.display())]))).unwrap_or_default();
++        #[cfg(not(target_os = "ios"))]
+         rfd::MessageDialog::new()
+             .set_level(rfd::MessageLevel::Error)
+             .set_title(os_window::name())

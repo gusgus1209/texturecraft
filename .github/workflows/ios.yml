@@ -38,9 +38,13 @@ jobs:
       - name: cargo check para iOS (guarda todos los errores)
         run: |
           set +e
-          cargo check --release --target aarch64-apple-ios -p texturecraft 2>&1 | tee check.log
+          cargo check --release --keep-going --target aarch64-apple-ios -p texturecraft 2>&1 | tee check.log
           status=${PIPESTATUS[0]}
           echo "exit=$status" >> check.log
+          echo
+          echo "=================== RESUMEN DE ERRORES ==================="
+          grep -E "could not compile|^error(\[E[0-9]+\])?:" check.log | sort | uniq -c | sort -rn | head -40
+          echo "exit=$status"
           exit $status
 
       - name: Subir el log
@@ -49,6 +53,47 @@ jobs:
         with:
           name: check-log
           path: check.log
+
+  # Baja el código de las librerías externas (craft-dialogs, craft-platform y rfd)
+  # y lo guarda en un zip, para ver cómo hacerlas compatibles con iOS.
+  # Corre en Linux: es rápido y no gasta minutos de macOS.
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Aplicar parche de iOS
+        run: patch -p1 --forward < .github/ios.patch
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Descargar dependencias
+        run: cargo fetch
+
+      - name: Juntar código fuente
+        run: |
+          mkdir -p out
+          for d in "$HOME"/.cargo/git/checkouts/craft-libs-*/*/; do
+            echo "== $d"
+            for c in dialogs platform host window; do
+              [ -d "$d/crates/$c" ] && mkdir -p "out/craft-libs/$c" && cp -r "$d/crates/$c/." "out/craft-libs/$c/"
+            done
+          done
+          for d in "$HOME"/.cargo/registry/src/*/rfd-0.17*; do
+            echo "== $d"
+            mkdir -p out/rfd && cp -r "$d/." out/rfd/
+          done
+          cp Cargo.lock out/ || true
+          cd out && zip -qr ../sources.zip . && cd ..
+          ls -lh sources.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources
+          path: sources.zip
 
   ipa:
     needs: probe

@@ -1,0 +1,76 @@
+# Copia este archivo a .github/workflows/inspect.yml en tu fork.
+# Corre en Linux (rápido, no gasta minutos de macOS) y solo junta código de las
+# librerías de iOS (objc2, objc2-ui-kit, dispatch2...) para que yo escriba el selector
+# de archivos con su API real, sin adivinar. No compila nada de TextureCraft.
+
+name: Inspect iOS API
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Descargar dependencias
+        run: cargo fetch
+
+      - name: Juntar código fuente
+        run: |
+          set -u
+          mkdir -p out
+          REG=$(ls -d "$HOME"/.cargo/registry/src/*/ | head -1)
+          echo "registro: $REG"
+          ls "$REG" | grep -E '^(objc2|block2|dispatch2|winit)' | tee out/versions.txt
+
+          copy_crate () {
+            # $1 = nombre-versión exacto
+            if [ -d "$REG/$1" ]; then
+              mkdir -p "out/$1"
+              cp "$REG/$1/Cargo.toml" "out/$1/" 2>/dev/null || true
+              echo "ok $1"
+            else
+              echo "FALTA $1"
+            fi
+          }
+          copy_crate objc2-0.6.5
+          copy_crate objc2-foundation-0.3.2
+          copy_crate objc2-ui-kit-0.3.2
+          copy_crate block2-0.6.2
+          copy_crate dispatch2-0.3.1
+
+          # objc2-ui-kit: solo los archivos que hablan de selector de documentos,
+          # ventanas, vistas, controladores y drop
+          UK="$REG/objc2-ui-kit-0.3.2/src"
+          if [ -d "$UK" ]; then
+            find "$UK" -type f \( \
+              -name 'UIDocumentPicker*' -o -name 'UIViewController.rs' -o \
+              -name 'UIApplication.rs' -o -name 'UIWindow.rs' -o -name 'UIWindowScene.rs' -o \
+              -name 'UIScene.rs' -o -name 'UIResponder.rs' -o -name 'UIView.rs' -o \
+              -name 'UIDrop*' -o -name 'UIDrag*' -o -name 'UIInteraction*' \) \
+              -exec cp --parents {} out/ \;
+          fi
+          # dispatch2: la cola principal
+          if [ -d "$REG/dispatch2-0.3.1/src" ]; then
+            mkdir -p out/dispatch2-0.3.1/src
+            cp -r "$REG/dispatch2-0.3.1/src/." out/dispatch2-0.3.1/src/
+          fi
+          # winit: cómo crea la ventana en iOS (para saber a qué vista y controlador enlazar)
+          if [ -d "$REG/winit-0.30.13/src/platform_impl/ios" ]; then
+            mkdir -p out/winit-ios
+            cp -r "$REG/winit-0.30.13/src/platform_impl/ios/." out/winit-ios/
+          fi
+          find out -type f | wc -l
+          du -sh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources
+          path: out

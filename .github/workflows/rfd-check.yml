@@ -1,0 +1,82 @@
+# Copia este archivo a .github/workflows/rfd-check.yml en tu fork, y el archivo rfd-ios-picker.rs
+# a .github/rfd-ios-picker.rs. Compila SOLO la parte de rfd para iPad (unos minutos), para ver
+# los errores del selector de archivos sin esperar la compilación completa de la app.
+# Se lanza a mano: Actions > "rfd check (iPad)" > Run workflow.
+
+name: rfd check (iPad)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust (estable) + destino iOS
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Preparar rfd para iOS
+        run: |
+          set -euo pipefail
+          cargo fetch
+          SRC=$(ls -d "$HOME"/.cargo/registry/src/*/rfd-0.17.2 | head -1)
+          echo "rfd en: $SRC"
+          rm -rf vendor/rfd
+          cp -R "$SRC" vendor/rfd
+          cp .github/rfd-ios-picker.rs vendor/rfd/src/backend/ios.rs
+          python3 - <<'PY'
+          p = "vendor/rfd/src/backend.rs"
+          s = open(p).read()
+          old = '#[cfg(target_os = "macos")]\nmod macos;'
+          assert old in s, "no encontré mod macos en backend.rs"
+          s = s.replace(old, old + '\n#[cfg(target_os = "ios")]\nmod ios;', 1)
+          open(p, "w").write(s)
+
+          # Dependencias de iOS para el selector de archivos
+          p = "vendor/rfd/Cargo.toml"
+          s = open(p).read()
+          s += '''
+          [target.'cfg(target_os = "ios")'.dependencies]
+          dispatch2 = "0.3"
+
+          [target.'cfg(target_os = "ios")'.dependencies.objc2]
+          version = "0.6.0"
+
+          [target.'cfg(target_os = "ios")'.dependencies.objc2-foundation]
+          version = "0.3.0"
+          features = ["std", "NSArray", "NSEnumerator", "NSString", "NSThread", "NSURL", "NSObject"]
+          default-features = false
+
+          [target.'cfg(target_os = "ios")'.dependencies.objc2-ui-kit]
+          version = "0.3.0"
+          features = ["std", "block2", "UIApplication", "UIWindow", "UIView", "UIResponder", "UIViewController", "UIDocumentPickerViewController"]
+          default-features = false
+          '''.replace("\n          ", "\n")
+          open(p, "w").write(s)
+
+          p = "Cargo.toml"
+          s = open(p).read()
+          assert "[patch.crates-io]" in s, "no encontré [patch.crates-io]"
+          s = s.replace("[patch.crates-io]", '[patch.crates-io]\nrfd = { path = "vendor/rfd" }', 1)
+          open(p, "w").write(s)
+          PY
+          tail -22 vendor/rfd/Cargo.toml
+
+      - name: cargo check de rfd para iOS
+        run: |
+          set +e
+          cargo check --target aarch64-apple-ios -p rfd 2>&1 | tee check.log
+          status=${PIPESTATUS[0]}
+          echo
+          echo "=================== ERRORES (con contexto) ==================="
+          grep -n -A14 -E "^error" check.log | head -220
+          echo "exit=$status"
+          exit $status

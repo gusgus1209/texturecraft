@@ -1,14 +1,20 @@
 # Copia este archivo a .github/workflows/ios.yml en TU fork de texturecraft (reemplaza el anterior).
 # Necesita también: .github/ios.patch y .github/rfd-ios-picker.rs
-# Se lanza a mano: Actions > "iOS (iPad)" > Run workflow.
 #
-# Un solo trabajo: compila TextureCraft para iPad con el selector de archivos del sistema y
-# empaqueta un .ipa SIN firmar para SideStore. Si falla, el final del log trae los errores.
+# Compila TextureCraft para iPad con el selector de archivos del sistema y empaqueta un .ipa SIN
+# firmar para SideStore. Si falla, el final del log trae los errores.
+#
+# GitHub tiene escasez de Macs: muchos trabajos mueren a los ~15 minutos sin arrancar. Por eso:
+#  - prueba 4 tipos de Mac a la vez (el primero que consiga máquina compila);
+#  - además se lanza solo cada hora hasta que una compilación termine bien, y entonces se
+#    desactiva solo. También puedes lanzarlo a mano: Actions > "iOS (iPad)" > Run workflow.
 
 name: iOS (iPad)
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
 
 env:
   CARGO_TERM_COLOR: never
@@ -20,11 +26,14 @@ env:
 jobs:
   build:
     strategy:
-      # Prueba dos tipos de Mac a la vez: el que consiga máquina primero termina primero.
+      # Prueba varios tipos de Mac a la vez: el que consiga máquina primero termina primero.
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-15]
+        os: [macos-15-intel, macos-15, macos-26-intel, macos-26]
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
 
@@ -149,3 +158,9 @@ jobs:
         with:
           name: ${{ env.APP_NAME }}-ipa-${{ matrix.os }}
           path: ${{ env.APP_NAME }}.ipa
+
+      - name: Detener los reintentos automáticos
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow disable ios.yml --repo "$GITHUB_REPOSITORY" || true

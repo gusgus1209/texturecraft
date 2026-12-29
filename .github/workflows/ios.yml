@@ -1,5 +1,5 @@
 # Copia este archivo a .github/workflows/ios.yml en TU fork de texturecraft (reemplaza el anterior).
-# Necesita también: .github/ios.patch y .github/rfd-ios-picker.rs
+# Necesita también: .github/rfd-ios-picker.rs (ya NO necesita ios.patch)
 #
 # Compila TextureCraft para iPad con el selector de archivos del sistema y empaqueta un .ipa SIN
 # firmar para SideStore. Si falla, el final del log trae los errores.
@@ -37,9 +37,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Aplicar parche de iOS
-        run: patch -p1 --forward < .github/ios.patch
-
       - name: Rust (estable) + destino iOS
         run: |
           rustup toolchain install stable --profile minimal
@@ -53,7 +50,9 @@ jobs:
         run: |
           set -euo pipefail
           cargo fetch
-          SRC=$(ls -d "$HOME"/.cargo/registry/src/*/rfd-0.17.2 | head -1)
+          VER=$(awk '/^name = "rfd"$/ { getline; gsub(/[^0-9.]/, "", $3); print $3; exit }' Cargo.lock)
+          echo "versión de rfd en Cargo.lock: $VER"
+          SRC=$(ls -d "$HOME"/.cargo/registry/src/*/rfd-"$VER" | head -1)
           echo "rfd en: $SRC"
           rm -rf vendor/rfd
           cp -R "$SRC" vendor/rfd

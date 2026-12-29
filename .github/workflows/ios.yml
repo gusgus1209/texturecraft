@@ -12,13 +12,19 @@ on:
 
 env:
   CARGO_TERM_COLOR: never
-  # PON AQUÍ EL MISMO IDENTIFICADOR QUE USASTE ANTES (si lo cambias, SideStore lo instala como app nueva).
-  BUNDLE_ID: com.tuusuario.texturecraft-ipad
+  # Usa tu usuario de GitHub. Si antes usaste otro identificador, ponlo aquí igual que antes
+  # (si cambia, SideStore instala la app como una nueva).
+  BUNDLE_ID: com.${{ github.repository_owner }}.texturecraft-ipad
   APP_NAME: TextureCraft
 
 jobs:
   build:
-    runs-on: macos-15
+    strategy:
+      # Prueba dos tipos de Mac a la vez: el que consiga máquina primero termina primero.
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -96,7 +102,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
+          name: build-log-${{ matrix.os }}
           path: build.log
 
       - name: Armar el .app y el .ipa (sin firmar)
@@ -141,5 +147,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.APP_NAME }}-ipa
+          name: ${{ env.APP_NAME }}-ipa-${{ matrix.os }}
           path: ${{ env.APP_NAME }}.ipa

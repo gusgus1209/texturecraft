@@ -1,11 +1,9 @@
-# Copia este archivo a .github/workflows/ios.yml en TU fork de texturecraft,
-# el archivo ios.patch a .github/ios.patch y el archivo rfd-ios.rs a .github/rfd-ios.rs
-# (el workflow los usa antes de compilar).
-# Lo lanzas a mano desde la pestaña Actions > "iOS (iPad)" > Run workflow.
+# Copia este archivo a .github/workflows/ios.yml en TU fork de texturecraft (reemplaza el anterior).
+# Necesita también: .github/ios.patch y .github/rfd-ios-picker.rs
+# Se lanza a mano: Actions > "iOS (iPad)" > Run workflow.
 #
-# SIN PROBAR: nadie ha compilado TextureCraft para iOS todavía. El primer objetivo
-# es ver qué falla (el job "probe" guarda el log completo). El job "ipa" solo corre
-# si el probe compila, y empaqueta un .ipa SIN firmar para SideStore/LiveContainer.
+# Un solo trabajo: compila TextureCraft para iPad con el selector de archivos del sistema y
+# empaqueta un .ipa SIN firmar para SideStore. Si falla, el final del log trae los errores.
 
 name: iOS (iPad)
 
@@ -14,13 +12,13 @@ on:
 
 env:
   CARGO_TERM_COLOR: never
-  # Cambia esto por tu propio identificador (SideStore lo reescribe al firmar).
+  # PON AQUÍ EL MISMO IDENTIFICADOR QUE USASTE ANTES (si lo cambias, SideStore lo instala como app nueva).
   BUNDLE_ID: com.tuusuario.texturecraft-ipad
   APP_NAME: TextureCraft
 
 jobs:
-  probe:
-    runs-on: macos-15
+  build:
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +42,7 @@ jobs:
           echo "rfd en: $SRC"
           rm -rf vendor/rfd
           cp -R "$SRC" vendor/rfd
-          cp .github/rfd-ios.rs vendor/rfd/src/backend/ios.rs
+          cp .github/rfd-ios-picker.rs vendor/rfd/src/backend/ios.rs
           python3 - <<'PY'
           p = "vendor/rfd/src/backend.rs"
           s = open(p).read()
@@ -52,24 +50,45 @@ jobs:
           assert old in s, "no encontré mod macos en backend.rs"
           s = s.replace(old, old + '\n#[cfg(target_os = "ios")]\nmod ios;', 1)
           open(p, "w").write(s)
+
+          # Dependencias de iOS para el selector de archivos
+          p = "vendor/rfd/Cargo.toml"
+          s = open(p).read()
+          s += '''
+          [target.'cfg(target_os = "ios")'.dependencies]
+          dispatch2 = "0.3"
+
+          [target.'cfg(target_os = "ios")'.dependencies.objc2]
+          version = "0.6.0"
+
+          [target.'cfg(target_os = "ios")'.dependencies.objc2-foundation]
+          version = "0.3.0"
+          features = ["std", "NSArray", "NSEnumerator", "NSString", "NSThread", "NSURL", "NSObject"]
+          default-features = false
+
+          [target.'cfg(target_os = "ios")'.dependencies.objc2-ui-kit]
+          version = "0.3.0"
+          features = ["std", "block2", "UIApplication", "UIWindow", "UIView", "UIResponder", "UIViewController", "UIDocumentPickerViewController"]
+          default-features = false
+          '''.replace("\n          ", "\n")
+          open(p, "w").write(s)
+
           p = "Cargo.toml"
           s = open(p).read()
           assert "[patch.crates-io]" in s, "no encontré [patch.crates-io]"
           s = s.replace("[patch.crates-io]", '[patch.crates-io]\nrfd = { path = "vendor/rfd" }', 1)
           open(p, "w").write(s)
           PY
-          grep -n "mod ios" vendor/rfd/src/backend.rs
-          grep -n -A1 "patch.crates-io" Cargo.toml
+          tail -22 vendor/rfd/Cargo.toml
 
-      - name: cargo check para iOS (guarda todos los errores)
+      - name: Compilar (release)
         run: |
           set +e
-          cargo check --release --keep-going --target aarch64-apple-ios -p texturecraft 2>&1 | tee check.log
+          cargo build --release --keep-going --target aarch64-apple-ios -p texturecraft 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
-          echo "exit=$status" >> check.log
           echo
-          echo "=================== RESUMEN DE ERRORES ==================="
-          grep -E "could not compile|^error(\[E[0-9]+\])?:" check.log | sort | uniq -c | sort -rn | head -40
+          echo "=================== ERRORES (con contexto) ==================="
+          grep -n -A14 -E "^error" build.log | head -220
           echo "exit=$status"
           exit $status
 
@@ -77,53 +96,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: check-log
-          path: check.log
-
-  ipa:
-    needs: probe
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Aplicar parche de iOS
-        run: patch -p1 --forward < .github/ios.patch
-
-      - name: Rust (estable) + destino iOS
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustup target add aarch64-apple-ios
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Preparar rfd para iOS
-        run: |
-          set -euo pipefail
-          cargo fetch
-          SRC=$(ls -d "$HOME"/.cargo/registry/src/*/rfd-0.17.2 | head -1)
-          echo "rfd en: $SRC"
-          rm -rf vendor/rfd
-          cp -R "$SRC" vendor/rfd
-          cp .github/rfd-ios.rs vendor/rfd/src/backend/ios.rs
-          python3 - <<'PY'
-          p = "vendor/rfd/src/backend.rs"
-          s = open(p).read()
-          old = '#[cfg(target_os = "macos")]\nmod macos;'
-          assert old in s, "no encontré mod macos en backend.rs"
-          s = s.replace(old, old + '\n#[cfg(target_os = "ios")]\nmod ios;', 1)
-          open(p, "w").write(s)
-          p = "Cargo.toml"
-          s = open(p).read()
-          assert "[patch.crates-io]" in s, "no encontré [patch.crates-io]"
-          s = s.replace("[patch.crates-io]", '[patch.crates-io]\nrfd = { path = "vendor/rfd" }', 1)
-          open(p, "w").write(s)
-          PY
-          grep -n "mod ios" vendor/rfd/src/backend.rs
-          grep -n -A1 "patch.crates-io" Cargo.toml
-
-      - name: Compilar (release)
-        run: cargo build --release --target aarch64-apple-ios -p texturecraft
+          name: build-log
+          path: build.log
 
       - name: Armar el .app y el .ipa (sin firmar)
         run: |
